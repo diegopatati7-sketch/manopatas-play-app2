@@ -1,0 +1,51 @@
+name: Extract Android project
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  extract-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: |
+          unzip -o manopatas-play-app-android.zip
+          ls -la manopatas-play-app-android
+          cat manopatas-play-app-android/settings.gradle.kts
+          sed -i 's/^\( *\)google()/\1gradlePluginPortal()\n\1google()/' manopatas-play-app-android/settings.gradle.kts
+          echo '--- settings after patch ---'
+          cat manopatas-play-app-android/settings.gradle.kts
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: Build debug APK
+        run: |
+          cd manopatas-play-app-android
+          chmod +x gradlew || true
+          if ./gradlew assembleDebug --no-daemon --stacktrace; then
+            echo "Wrapper build OK"
+          else
+            echo "Wrapper failed, trying system Gradle 8.7"
+            gradle assembleDebug --no-daemon --stacktrace
+          fi
+          find . -name '*.apk' -path '*debug*' | head -n 20
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: manopatas-play-apk
+          path: 'manopatas-play-app-android/app/build/outputs/apk/debug/*.apk'
+          if-no-files-found: error
