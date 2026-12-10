@@ -1,0 +1,64 @@
+name: Extract Android project
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  extract-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: |
+          unzip -o manopatas-play-app-android.zip
+          sed -i 's/^\( *\)google()/\1gradlePluginPortal()\n\1google()/' manopatas-play-app-android/settings.gradle.kts
+
+      - name: Inspect project files
+        run: |
+          cd manopatas-play-app-android
+          echo '=== settings.gradle.kts ==='
+          cat settings.gradle.kts
+          echo '=== build.gradle.kts ==='
+          cat build.gradle.kts
+          echo '=== libs.versions.toml ==='
+          cat gradle/libs.versions.toml
+          echo '=== app/build.gradle.kts ==='
+          cat app/build.gradle.kts
+          echo '=== plugin portal check ==='
+          curl -s -o /dev/null -w 'compose 1.9.24 portal: %{http_code}\n' https://plugins.gradle.org/m2/org/jetbrains/kotlin/plugin/compose/org.jetbrains.kotlin.plugin.compose.gradle.plugin/1.9.24/org.jetbrains.kotlin.plugin.compose.gradle.plugin-1.9.24.pom
+          curl -s -o /dev/null -w 'compose 2.0.0 portal: %{http_code}\n' https://plugins.gradle.org/m2/org/jetbrains/kotlin/plugin/compose/org.jetbrains.kotlin.plugin.compose.gradle.plugin/2.0.0/org.jetbrains.kotlin.plugin.compose.gradle.plugin-2.0.0.pom
+          curl -s -o /dev/null -w 'compose 1.9.24 central: %{http_code}\n' https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/plugin/compose/org.jetbrains.kotlin.plugin.compose.gradle.plugin/1.9.24/org.jetbrains.kotlin.plugin.compose.gradle.plugin-1.9.24.pom
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: Build debug APK
+        run: |
+          cd manopatas-play-app-android
+          chmod +x gradlew || true
+          set +e
+          gradle assembleDebug --no-daemon --stacktrace > ../build.log 2>&1
+          STATUS=$?
+          echo '=== BUILD EXIT: ' $STATUS ' ==='
+          grep -A 14 'What went wrong' ../build.log || true
+          grep -A 3 'Caused by' ../build.log | head -n 30 || true
+          tail -n 30 ../build.log
+          exit $STATUS
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: manopatas-play-apk
+          path: 'manopatas-play-app-android/app/build/outputs/apk/debug/*.apk'
+          if-no-files-found: error
